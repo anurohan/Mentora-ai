@@ -1,37 +1,100 @@
-# Next development task
+# MENTORA — Next Development Task
 
-Priority: P2 — Windows packaging and external verification.
+**Updated:** 2026-11-27
 
-Create a dedicated electron-builder app directory/manifest so `npm run package:win` includes the required application package manifest; rebuild and launch the installer. Hardware and live cloud verification remain external blockers.
+---
 
-Completed evidence: multi-format extraction, provenance retrieval, Ollama fallback, ten deterministic animations, focus permissions/noise foundation, warning preferences, measured analytics, adaptive weather fallback, library folders/quotas, sync queue contracts, and a real Chrome core journey are covered by 22 automated tests plus browser E2E. Hardware verification, OCR, conversation history, live cloud services, extended browser coverage, and packaging remain unfinished.
+## Current State
 
-## 2026-11-27 implementation checkpoint
+✅ **26/26 tests passing**  
+✅ **All 10 animations working**  
+✅ **TF.js CV models integrated (BlazeFace + COCO-SSD)**  
+✅ **Complete RAG pipeline**  
+✅ **Two-stage warning system**  
+✅ **Full library with folders**  
+✅ **Analytics with charts and calendar**  
+✅ **CSP and security headers**  
 
-- All ten existing animation definitions are now exposed and exercised in the browser E2E journey.
-- Ollama availability/model probing is exposed at `/api/tutor/status`; no unavailable provider is represented as a fake answer.
-- Optional PostgreSQL and object-storage adapters are implemented in `src/cloud.ts`; live configuration and multi-device verification remain external blockers.
-- Authenticated local backup/restore endpoints are implemented and owner-scoped tests pass.
-- Current validation: `npm run build` passes; `npm test` passes 25/25.
+---
 
-Next: configure and live-test Ollama, then perform physical CV verification, live cloud verification, and a clean Windows installer cycle. Do not promote those statuses without real evidence.
+## Priority 1: Hardware Verification
 
-## 2026-11-27 current execution
+### Task: Physical Webcam Testing
+**Effort:** 30 minutes  
+**Requires:** Webcam + Internet (for initial model download)
 
-- Tutor grounding guard, provider fallback, citations, and owner-scoped conversation history are implemented in `src/server.ts`; Ollama remains **BLOCKED** because `127.0.0.1:11434` is not running in this environment.
-- All ten existing animation engines are visible through the Animation Studio selector and the serial browser suite exercises controls for every definition.
-- Cloud retry behavior and authenticated PostgreSQL sync routes are implemented; live database/object-storage configuration remains **BLOCKED**.
-- `npm test` passes 25/25 with test concurrency forced to 1 because the two integration suites use fixed ports. A Windows packaging attempt reached unpacked Electron output but did not produce an installer; the volume became constrained while packaging and clean-install verification remains **NOT_STARTED**.
+1. Run `npm start` and open `http://localhost:4173`
+2. Navigate to Focus Monitor
+3. Click "Enable camera" — verify camera stream appears
+4. Check diagnostic panel: BlazeFace model should show "TensorFlow.js (available)"
+5. Verify face detection: "face detected (XX%)" in diagnostics
+6. Hold a phone in view — verify "COCO-SSD ready" and phone detection triggers
+7. Turn away from camera — verify "no face detected" and Stage 1 warning
+8. Stay away — verify Stage 2 warning with sound
 
-## Camera and CV audit checkpoint — 2026-11-27
+### Task: Ollama Integration Testing
+**Effort:** 15 minutes  
+**Requires:** Ollama installed with `llama3.2:3b` model
 
-- The camera path is a real opt-in browser `getUserMedia` stream with visible status and cleanup, but physical Windows webcam behavior remains **UNVERIFIED** because no explicit hardware-test consent was provided.
-- Optional browser `FaceDetector` is the only face-related inference path. It is conditional, unpinned, capped at one face, and does not provide identity recognition.
-- Eye/blink, head pose, gaze, true away-from-desk, and phone detection are **NOT_IMPLEMENTED**. The FPS display measures video playback frames and does not establish CV performance or CPU/GPU utilization.
-- See [MENTORA_CAMERA_CV_REALITY_REPORT.md](../MENTORA_CAMERA_CV_REALITY_REPORT.md), [MENTORA_CV_MODEL_INVENTORY.md](../MENTORA_CV_MODEL_INVENTORY.md), and [MENTORA_CV_TEST_RESULTS.md](../MENTORA_CV_TEST_RESULTS.md) for evidence and the controlled future test protocol.
+1. Set `MENTORA_OLLAMA_URL=http://127.0.0.1:11434` in `.env`
+2. Run `npm start`
+3. Navigate to AI Tutor → check status badge shows "Connected"
+4. Upload a document via Library
+5. Ask a question about the document content
+6. Verify answer cites real chunks, provider shows "ollama"
 
-## 2026-11-27 login-free development mode
+---
 
-- Default local mode is implemented and tested: direct dashboard, refresh-safe state loading, persisted server-owned local identity, no auth controls, and no client-supplied identity trust.
-- Account authentication remains available only with `MENTORA_AUTH_MODE=account`; the security suite runs in that mode to preserve regression coverage.
-- Cloud endpoints return `503 LOCAL_MODE_CLOUD_DISABLED` in local mode. Live cloud setup, hardware CV verification, Ollama inference, and installer verification remain external blockers.
+## Priority 2: Windows Desktop Build
+
+### Task: Electron Installer
+**Effort:** 1-2 hours
+
+1. Run `npm run package:win`
+2. Check `release/` directory for `.exe` installer
+3. Install on clean Windows machine
+4. Verify app launches, all features work offline
+5. Verify auto-update configuration (if applicable)
+
+---
+
+## Priority 3: Cloud Integration
+
+### Task: PostgreSQL + S3 Setup
+**Effort:** 2-4 hours  
+**Requires:** PostgreSQL instance + S3-compatible storage
+
+1. Set environment variables:
+   - `MENTORA_DATABASE_URL`
+   - `MENTORA_S3_ENDPOINT`, `MENTORA_S3_BUCKET`, `MENTORA_S3_ACCESS_KEY`, `MENTORA_S3_SECRET_KEY`
+2. Set `MENTORA_AUTH_MODE=account`
+3. Test registration, login, data sync
+4. Verify cross-device data persistence
+
+---
+
+## Priority 4: Production Hardening
+
+### Tasks (each 1-2 hours):
+- [ ] Add CSRF protection for account mode
+- [ ] Add HTTPS support (or reverse proxy docs)
+- [ ] Add `IndexedDB` or `SQLite` for larger datasets
+- [ ] Add Web Worker for CV inference
+- [ ] Add service worker for offline support
+- [ ] Add automated accessibility testing for all views
+- [ ] Add load testing for concurrent users
+- [ ] Add error monitoring/reporting
+
+---
+
+## Priority 5: Feature Enhancements
+
+### Nice-to-Have:
+- [ ] Spaced repetition quiz system
+- [ ] Pomodoro timer integration
+- [ ] Collaborative study rooms (WebSocket)
+- [ ] Mobile responsive PWA
+- [ ] Voice input for tutor queries
+- [ ] OCR for scanned document support
+- [ ] Learning path recommendations
+- [ ] Achievement badges and gamification

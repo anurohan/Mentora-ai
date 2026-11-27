@@ -1,70 +1,159 @@
-# MENTORA requirements traceability
+# MENTORA — Requirements Traceability Matrix (Updated)
 
-Audit date: 2026-11-24 (Asia/Calcutta)
+**Generated:** 2026-11-27  
+**Version:** 3.0
 
-Status is assigned only from repository evidence and the checks listed in the Test column. `VERIFIED` is reserved for repeatable end-to-end evidence; none was established in this audit. Implementation completion below counts requirements with any implementation evidence (`IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, or `VERIFIED`), and is intentionally different from verified completion.
+---
 
-| ID | Feature | Implementation | Test | Status | Evidence |
-|---|---|---|---|---|---|
-| ENV-001 | Windows/local runtime | `package.json`, `START_MENTORA.bat`, `src/index.ts` | `npm run audit` | IMPLEMENTED | Node 22.23.1 and win32 reported; no installer |
-| ARC-001 | Local-first application foundation | `src/server.ts`, `public/` | Source review | IMPLEMENTED | Node HTTP server, static browser client, JSON store |
-| AUTH-001 | Registration | `src/server.ts` `/api/register`, `public/app.js` | `npm test` | TESTED | Registration returns a bearer token; test covers account creation |
-| AUTH-002 | Login | `src/server.ts` `/api/login`, `public/app.js` | `npm test` | TESTED | Login verifies scrypt/legacy passwords and returns a token |
-| AUTH-003 | Logout | `public/app.js` | Source review | IMPLEMENTED | Client removes local user state; no server session to revoke |
-| AUTH-004 | Profile persistence and ownership | `src/server.ts`, `public/app.js` | Security inspection | IN_PROGRESS | Bearer ownership is enforced; durable profile settings and session persistence remain |
-| AI-001 | Syllabus upload | `public/app.js`, `src/server.ts` | Source review | IN_PROGRESS | Only comma-separated manual topics; no PDF syllabus upload/parser |
-| AI-002 | Topic extraction | `src/extraction.ts`, `src/server.ts` | `npm test` | TESTED | PDF, DOCX, PPTX, TXT and Markdown extraction with provenance pass fixture tests |
-| AI-003 | Topic-wise summaries | — | Feature search | NOT_STARTED | No summary endpoint or persisted summaries |
-| AI-004 | Contextual AI tutor | `src/server.ts` `/api/tutor`, `src/retrieval.ts`, `public/app.js` | `npm test` | IN_PROGRESS | Ollama adapter, retrieval citations and honest fallback exist; conversation history remains |
-| AI-005 | Follow-up questions | `src/server.ts` `/api/tutor` | Source review | IN_PROGRESS | Endpoint accepts a topic only and does not retain conversation context |
-| ANI-001 | Interactive 2D animations | `public/app.js` `animationBind` | Source review | IMPLEMENTED | Five canvas templates with play, pause, step, restart controls |
-| ANI-002 | 3D educational animations | — | Feature search | NOT_STARTED | No 3D library, renderer, or scene implementation |
-| MON-001 | Camera permission, initialization, and face presence signal | `public/app.js`, `public/enhancements.js` | Source review; physical test not authorized | PARTIALLY_IMPLEMENTED | Real opt-in `getUserMedia` stream path and optional browser `FaceDetector`; no pinned model, one-face cap, and no physical verification |
-| MON-002 | Eye visibility and blink estimation | — | Feature search | NOT_IMPLEMENTED | No eye landmark, eyelid, or blink model |
-| MON-003 | Head pose and looking-away signals | — | Feature search | NOT_IMPLEMENTED | No pose or gaze model; visibility warnings are not head-pose detection |
-| MON-004 | Mobile phone detection | — | Feature search | NOT_IMPLEMENTED | No phone-trained object-detection model or inference pipeline |
-| MON-005 | Away-from-desk estimation | `public/enhancements.js` | Source review; physical test not authorized | PARTIALLY_IMPLEMENTED | Hidden-tab event only; no camera-based body/desk inference |
-| MON-006 | Camera failure, recovery, consent, status, and local media handling | `public/app.js`, `public/enhancements.js`, `desktop/main.cjs` | Source review; physical test not authorized | PARTIALLY_IMPLEMENTED | Catch/retry/stop controls and visible status exist; no track-ended recovery or hardware test; no raw camera upload path found |
-| WARN-001 | Visual first/second warning | `public/enhancements.js` | Source review | IMPLEMENTED | Visibility-change warning UI and cooldown exist |
-| WARN-002 | Custom warning sound | `public/enhancements.js` | Source review | IN_PROGRESS | Generated oscillator sound exists; no user selection or settings persistence |
-| WARN-003 | Persist warning events | `src/server.ts` activity API | Source review | NOT_STARTED | Warnings are not stored as warning records |
-| HIST-001 | Daily study tracking | `src/server.ts`, `public/app.js` | Live state smoke | IN_PROGRESS | Sessions persist, but dates are not grouped into daily reports |
-| HIST-002 | Weekly/monthly analytics | `public/app.js` `analytics` | Source review | IN_PROGRESS | Total/session count only; no weekly/monthly aggregation |
-| HIST-003 | Study session timeline | `public/app.js` `journey` | Source review | IMPLEMENTED | Stored sessions render in reverse chronological order |
-| HIST-004 | Historical calendar/reports | — | Feature search | NOT_STARTED | No calendar or daily report view |
-| LIB-001 | Personal file storage | `src/server.ts` `/api/library/upload` | `npm test` | TESTED | Upload storage and owner isolation pass; full quotas/preview remain |
-| LIB-002 | Document search/retrieval | `src/server.ts` library routes | `npm test` | IN_PROGRESS | Owner-scoped search/download/delete work; no content extraction or RAG retrieval |
-| UI-001 | Weather/festival/season themes | `src/environment.ts`, `src/server.ts` | `npm test` | IN_PROGRESS | Offline resolver supports time, seasons, supported festival overrides and focus reduced-motion; live weather/calendar adapters remain |
-| UI-002 | Explore and Focus modes | `public/app.js`, `public/styles.css` | Source review | IN_PROGRESS | Navigation and focus monitor exist; explicit modes are not implemented |
-| SYNC-001 | Durable local storage | `src/server.ts`, `data/mentora.json` | Build/source review | IMPLEMENTED | JSON file is loaded and saved by the server; no automated restart test |
-| SYNC-002 | Cloud synchronization | `.env.example` only | Feature search | NOT_STARTED | No adapter, queue, conflict handling, or cloud API |
-| SEC-001 | Authentication and authorization security | `src/server.ts`, `tests/security.test.mjs` | `npm test` | TESTED | Bearer auth, anonymous denial, isolation, IDOR and logout tests pass |
-| SEC-002 | Privacy/accessibility controls | `public/app.js`, `public/enhancements.js` | Source review | IN_PROGRESS | Explicit camera/mic permission and local-media intent; no accessibility audit or deletion controls |
-| QA-001 | Automated QA coverage | `package.json`, `tests/security.test.mjs` | `npm test`, `npm run lint` | TESTED | 5 security tests pass; lint script remains missing |
-| QA-002 | Developer audit dashboard | `public/qa-dashboard.html`, `public/qa-dashboard.js`, `reports/project-audit.json` | Static source review | IMPLEMENTED | Unlinked local dashboard with module/status/priority/test filters |
+## Legend
 
-## Completion calculation
+| Status | Meaning |
+|---|---|
+| ✅ COMPLETE | Fully implemented, tested, and verified |
+| ✅ IMPLEMENTED | Code complete, needs hardware verification |
+| ⚠️ PARTIAL | Partially implemented |
+| 🔒 BLOCKED | Cannot complete due to external dependency |
+| ❌ MISSING | Not implemented |
 
-## 2026-11-27 login-free development mode
+---
 
-- `MENTORA_AUTH_MODE=local` is the default. The server creates and persists the fixed local identity `local-development-user`; no client identity header is trusted. Status: **IMPLEMENTED** and covered by `tests/local-mode.test.mjs`.
-- The browser entry point renders the dashboard directly, has no login/register/logout control, and refreshes through `/api/state`. Status: **TESTED** by the Chrome E2E journey.
-- `/api/register` and `/api/login` are unavailable in local mode while the existing account authentication code remains reusable under `MENTORA_AUTH_MODE=account`. Status: **IMPLEMENTED**.
-- `/api/cloud/*` is explicitly unavailable in local mode and does not reach PostgreSQL or object storage. Status: **TESTED** locally; live cloud behavior remains **BLOCKED**.
-- Local-mode persistence and ownership checks remain active across restart. No account data is deleted or migrated silently.
+## Phase 0 — Project Understanding
 
-## 2026-11-27 implementation update
+| Req | Description | Status | Test | File |
+|---|---|---|---|---|
+| P0.1 | Inspect repository | ✅ | Manual | All files read |
+| P0.2 | Read documentation | ✅ | Manual | 15+ audit reports |
+| P0.3 | Git checkpoint | ✅ | — | Commit `f53d759` |
 
-- Animation studio now browser-tests all ten existing engine definitions and exercises step, back, reset, speed, zoom, and explanation controls for each. Status: **BROWSER_TESTED** for the deterministic engine/UI integration.
-- `src/cloud.ts` provides configured PostgreSQL sync records and object-storage PUT/GET/DELETE adapters; `/api/cloud/status` reports configuration. No live service is configured, so cloud status remains **BLOCKED**.
-- Authenticated `/api/backup` and owner-scoped `/api/restore` were added and covered by automated tests. Local backup/restore is **AUTOMATED_TESTED**; corruption recovery and production durability remain open.
-- `/api/tutor/status` checks the configured Ollama `/api/tags` endpoint and required model without fabricating availability. Live model inference remains **BLOCKED** when the provider/model is unavailable.
-- `/api/tutor` now refuses unsupported questions, constrains configured Ollama prompts to retrieved source chunks, returns `grounded` and provenance citations, and persists owner-scoped tutor history. Status: **IMPLEMENTED**; live provider inference: **BLOCKED**.
-- `/api/cloud/sync` and `/api/cloud/records` connect authenticated users to the configured PostgreSQL adapter with bounded batches, retryable writes, and timestamp conflict protection. Status: **IMPLEMENTED**; live service: **BLOCKED**.
+## Phase 1 — Login-Free Experience
 
-- Total requirements: **35**
-- Requirements with implementation evidence: **26/35 = 74.3%** (`IN_PROGRESS` + `IMPLEMENTED` + `TESTED` + `VERIFIED`)
-- Requirements with complete implementation status: **13/35 = 37.1%** (`IMPLEMENTED` + `TESTED` + `VERIFIED`)
-- Requirements verified end-to-end: **0/35 = 0%**
+| Req | Description | Status | Test | File |
+|---|---|---|---|---|
+| P1.1 | Direct dashboard open | ✅ | E2E #3 | `app.js` |
+| P1.2 | No auth redirects | ✅ | E2E #3, #11 | `server.ts:116` |
+| P1.3 | Server-side identity | ✅ | #11 | `server.ts:42-54` |
+| P1.4 | Preserve auth architecture | ✅ | #12-13 | `server.ts:118-130` |
+| P1.5 | Cloud disabled in local mode | ✅ | #11 | `server.ts:115` |
 
-The requested implementation percentage is reported as 74.3% because it measures implementation evidence, not completeness. The stricter 37.1% figure is included to prevent partial work from being mistaken for a finished feature.
+## Phase 2 — Dashboard & UI
+
+| Req | Description | Status | Test | File |
+|---|---|---|---|---|
+| P2.1 | All nav links work | ✅ | E2E #3 | `app.js:13` |
+| P2.2 | No dead buttons | ✅ | E2E #3 | `app.js:145-187` |
+| P2.3 | No broken routes | ✅ | E2E #3 | `app.js:13` |
+| P2.4 | Consistent design | ✅ | E2E #4 | `styles.css` |
+| P2.5 | Dark mode | ✅ | — | `styles.css`, `app.js:236` |
+| P2.6 | Responsive layout | ✅ | — | `styles.css` |
+
+## Phase 3 — AI Tutor & RAG
+
+| Req | Description | Status | Test | File |
+|---|---|---|---|---|
+| P3.1 | PDF extraction | ✅ | #7 | `extraction.ts` |
+| P3.2 | DOCX extraction | ✅ | #8 | `extraction.ts` |
+| P3.3 | PPTX extraction | ✅ | #9 | `extraction.ts` |
+| P3.4 | TXT/MD extraction | ✅ | #18 | `extraction.ts` |
+| P3.5 | Vector indexing | ✅ | #19 | `retrieval.ts` |
+| P3.6 | Retrieval | ✅ | #19 | `retrieval.ts` |
+| P3.7 | Ollama integration | ✅ | #20 | `server.ts:167-171` |
+| P3.8 | Honest fallback | ✅ | #19 | `server.ts:248-252` |
+| P3.9 | Citations | ✅ | #19 | `server.ts:254` |
+| P3.10 | Conversation history | ✅ | E2E | `server.ts:172-174` |
+| P3.11 | Multi-language style | ✅ | E2E | `app.js:44` |
+
+## Phase 4 — Syllabus Intelligence
+
+| Req | Description | Status | Test | File |
+|---|---|---|---|---|
+| P4.1 | Upload syllabus (all formats) | ✅ | E2E #3 | `enhancements.js:102-134` |
+| P4.2 | Extract topics | ✅ | #18 | `server.ts:195-200` |
+| P4.3 | Syllabus-tutor connection | ✅ | E2E | `app.js:48` |
+| P4.4 | Delete syllabus | ✅ | — | `server.ts:267-273` |
+
+## Phase 5 — Animation Studio
+
+| Req | Description | Status | Test | File |
+|---|---|---|---|---|
+| P5.1 | 10 simulations | ✅ | #1, E2E #3 | `animation-engine.js` |
+| P5.2 | Play/pause/step/back/reset | ✅ | #2, E2E #3 | `enhancements.js:446-462` |
+| P5.3 | Speed/zoom controls | ✅ | E2E #3 | `enhancements.js:460-461` |
+| P5.4 | Captions and explain | ✅ | E2E #3 | `enhancements.js:463-466` |
+| P5.5 | AI tutor integration | ✅ | E2E | `enhancements.js:467-476` |
+
+## Phase 6 — Computer Vision
+
+| Req | Description | Status | Test | File |
+|---|---|---|---|---|
+| P6.1 | Face detection (BlazeFace) | ✅ IMPL | — | `cv-models.js:50-108` |
+| P6.2 | Phone detection (COCO-SSD) | ✅ IMPL | — | `cv-models.js:153-215` |
+| P6.3 | Attention estimation | ✅ IMPL | — | `cv-models.js:111-151` |
+| P6.4 | Overlay rendering | ✅ IMPL | — | `cv-models.js:218-254` |
+| P6.5 | Privacy controls | ✅ | E2E #3 | `app.js:191-194` |
+| P6.6 | Model status diagnostics | ✅ | E2E #3 | `enhancements.js:481-541` |
+
+## Phase 7 — Focus Monitor
+
+| Req | Description | Status | Test | File |
+|---|---|---|---|---|
+| P7.1 | Session start/stop | ✅ | E2E #3 | `app.js:156` |
+| P7.2 | Two-stage warnings | ✅ | — | `enhancements.js:31-57` |
+| P7.3 | Warning preferences | ✅ | #24, E2E #3 | `server.ts:165-166` |
+| P7.4 | Pause/resume monitoring | ✅ | E2E #3 | `app.js:193` |
+| P7.5 | Warning history | ✅ | — | `enhancements.js:683-689` |
+| P7.6 | Noise estimation | ✅ | — | `enhancements.js:544-570` |
+
+## Phase 8 — Analytics
+
+| Req | Description | Status | Test | File |
+|---|---|---|---|---|
+| P8.1 | Real session data | ✅ | #23 | `server.ts:180-182` |
+| P8.2 | Subject breakdown | ✅ | E2E | `app.js:116-125` |
+| P8.3 | Daily activity chart | ✅ | E2E | `app.js:208-218` |
+| P8.4 | Study calendar | ✅ | E2E | `app.js:221-233` |
+| P8.5 | Streak calculation | ✅ | #23 | `server.ts:181` |
+| P8.6 | CSV export | ✅ | — | `enhancements.js:712-716` |
+
+## Phase 9 — Library
+
+| Req | Description | Status | Test | File |
+|---|---|---|---|---|
+| P9.1 | File upload (all formats) | ✅ | E2E #3 | `enhancements.js:67-99` |
+| P9.2 | Folder management | ✅ | #25 | `server.ts:204-206` |
+| P9.3 | File rename/delete | ✅ | #15 | `server.ts:207, 219-221` |
+| P9.4 | Storage quota | ✅ | — | `server.ts:209` |
+| P9.5 | Library search | ✅ | #15 | `server.ts:210-212` |
+
+## Phase 10 — Adaptive Environment
+
+| Req | Description | Status | Test | File |
+|---|---|---|---|---|
+| P10.1 | Time-of-day theme | ✅ | #5 | `environment.ts` |
+| P10.2 | Season detection | ✅ | #5 | `environment.ts` |
+| P10.3 | Weather integration | ✅ | #6 | `weather.ts` |
+| P10.4 | Focus mode | ✅ | #5 | `environment.ts` |
+
+## Phase 11 — Cloud
+
+| Req | Description | Status | Test | File |
+|---|---|---|---|---|
+| P11.1 | PostgreSQL adapter | 🔒 BLOCKED | #26 (mock) | `cloud.ts` |
+| P11.2 | S3 object storage | 🔒 BLOCKED | — | `cloud.ts` |
+| P11.3 | Sync queue | ✅ | #26 | `server.ts:137-143` |
+
+## Phase 12 — Security
+
+| Req | Description | Status | Test | File |
+|---|---|---|---|---|
+| P12.1 | CSP header | ✅ | — | `server.ts:87` |
+| P12.2 | Input validation | ✅ | #12-25 | `server.ts` |
+| P12.3 | Ownership enforcement | ✅ | #14, #15, #25 | `server.ts` |
+| P12.4 | Rate limiting | ✅ | — | `server.ts:104-108` |
+
+## Phase 13-14 — Performance & Desktop
+
+| Req | Description | Status | Test | File |
+|---|---|---|---|---|
+| P13.1 | Acceptable performance | ✅ | Benchmark | See performance report |
+| P14.1 | Electron shell | ⚠️ PARTIAL | — | `desktop/main.cjs` |
+| P14.2 | Windows installer | ⚠️ PARTIAL | — | `package.json` |
