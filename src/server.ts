@@ -20,7 +20,9 @@ type AuthSession = { tokenHash: string; userId: string; createdAt: string; expir
 type WarningPreferences = { userId: string; gracePeriodSeconds: number; sound: string; volume: number; muted: boolean; cooldownSeconds: number; sensitivity: number; updatedAt: string };
 type ExtractedDocument = { documentId: string; ownerId: string; originalFilename: string; documentType: SourceSegment["documentType"]; segments: SourceSegment[]; vectorIndex?: VectorIndexEntry[]; createdAt: string };
 type TutorMessage = { id: string; ownerId: string; role: "user" | "assistant"; topic: string; content: string; provider: string; citations: SourceSegment[]; createdAt: string };
-type Store = { users: User[]; sessions: StudySession[]; syllabi: Syllabus[]; library: LibraryFile[]; folders: LibraryFolder[]; activityEvents: ActivityEvent[]; authSessions: AuthSession[]; extractedDocuments: ExtractedDocument[]; warningPreferences: WarningPreferences[]; tutorMessages: TutorMessage[] };
+type WarningEvent = { id: string; ownerId: string; level: number; message: string; timestamp: string };
+type EnvironmentPreferences = { userId: string; location: string; mode: "explore" | "focus"; updatedAt: string };
+type Store = { users: User[]; sessions: StudySession[]; syllabi: Syllabus[]; library: LibraryFile[]; folders: LibraryFolder[]; activityEvents: ActivityEvent[]; authSessions: AuthSession[]; extractedDocuments: ExtractedDocument[]; warningPreferences: WarningPreferences[]; tutorMessages: TutorMessage[]; warningEvents: WarningEvent[]; environmentPreferences: EnvironmentPreferences[] };
 type Auth = { user: User; token: string; session: AuthSession };
 
 const root = join(fileURLToPath(new URL("..", import.meta.url)));
@@ -29,10 +31,12 @@ const dataDir = process.env.MENTORA_DATA_DIR ? resolve(process.env.MENTORA_DATA_
 const dataFile = join(dataDir, "mentora.json");
 mkdirSync(dataDir, { recursive: true });
 
-const initial: Store = { users: [], sessions: [], syllabi: [], library: [], folders: [], activityEvents: [], authSessions: [], extractedDocuments: [], warningPreferences: [], tutorMessages: [] };
+const initial: Store = { users: [], sessions: [], syllabi: [], library: [], folders: [], activityEvents: [], authSessions: [], extractedDocuments: [], warningPreferences: [], tutorMessages: [], warningEvents: [], environmentPreferences: [] };
 let store: Store = existsSync(dataFile) ? JSON.parse(readFileSync(dataFile, "utf8")) as Store : initial;
 store.users ??= []; store.sessions ??= []; store.syllabi ??= []; store.library ??= []; store.folders ??= []; store.activityEvents ??= []; store.authSessions ??= []; store.extractedDocuments ??= []; store.warningPreferences ??= [];
 store.tutorMessages ??= [];
+store.warningEvents ??= [];
+store.environmentPreferences ??= [];
 const save = () => writeFileSync(dataFile, JSON.stringify(store, null, 2), "utf8");
 const authMode = process.env.MENTORA_AUTH_MODE === "account" ? "account" : "local";
 const localUserId = "local-development-user";
@@ -80,7 +84,7 @@ const auth = (req: IncomingMessage): Auth | null => {
   return user ? { user, token, session } : null;
 };
 const send = (res: ServerResponse, status: number, body: unknown) => {
-  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer" });
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' http://127.0.0.1:*; media-src 'self' blob:; object-src 'none'; base-uri 'self'" });
   res.end(status === 204 ? undefined : JSON.stringify(body));
 };
 const readBody = async (req: IncomingMessage) => {
@@ -143,7 +147,7 @@ async function api(req: IncomingMessage, res: ServerResponse, pathname: string) 
   }
   if (req.method === "GET" && pathname === "/api/backup") {
     const owned = <T extends { ownerId?: string }>(items: T[]) => items.filter(item => item.ownerId === userId).map(item => ({ ...item, ownerId: userId }));
-    return send(res, 200, { format: "mentora-backup", version: 1, exportedAt: new Date().toISOString(), user: publicUser(sessionAuth.user), sessions: owned(store.sessions), syllabi: owned(store.syllabi), library: owned(store.library).map(publicFile), folders: owned(store.folders).map(publicFolder), activityEvents: owned(store.activityEvents), extractedDocuments: owned(store.extractedDocuments).map(publicExtractedDocument), warningPreferences: store.warningPreferences.filter(item => item.userId === userId) });
+    return send(res, 200, { format: "mentora-backup", version: 1, exportedAt: new Date().toISOString(), user: publicUser(sessionAuth.user), sessions: owned(store.sessions), syllabi: owned(store.syllabi), library: owned(store.library).map(publicFile), folders: owned(store.folders).map(publicFolder), activityEvents: owned(store.activityEvents), extractedDocuments: owned(store.extractedDocuments).map(publicExtractedDocument), warningPreferences: store.warningPreferences.filter(item => item.userId === userId), tutorMessages: store.tutorMessages.filter(item => item.ownerId === userId) });
   }
   if (req.method === "POST" && pathname === "/api/restore") {
     const body = await readBody(req); if (body.format !== "mentora-backup" || Number(body.version) !== 1 || !Array.isArray(body.sessions) || !Array.isArray(body.syllabi) || !Array.isArray(body.library) || !Array.isArray(body.folders)) return send(res, 400, { error: "Invalid MENTORA backup." });
@@ -253,6 +257,39 @@ async function api(req: IncomingMessage, res: ServerResponse, pathname: string) 
     const userMessage: TutorMessage = { id: randomUUID(), ownerId: userId, role: "user", topic, content: topic, provider: "retrieval", citations, createdAt: new Date().toISOString() };
     const assistantMessage: TutorMessage = { id: randomUUID(), ownerId: userId, role: "assistant", topic, content: answer, provider, citations, createdAt: new Date().toISOString() }; store.tutorMessages.push(userMessage, assistantMessage); save();
     return send(res, 200, { answer, provider, citations, grounded: true, conversation: store.tutorMessages.filter((item) => item.ownerId === userId && item.topic === topic).slice(-10) });
+  }
+  /* ── Tutor history clear ── */
+  if (req.method === "DELETE" && pathname === "/api/tutor/history") {
+    store.tutorMessages = store.tutorMessages.filter((item) => item.ownerId !== userId); save();
+    return send(res, 200, { cleared: true });
+  }
+  /* ── Syllabus delete ── */
+  if (req.method === "POST" && pathname === "/api/syllabus/delete") {
+    const body = await readBody(req); const index = store.syllabi.findIndex((item) => item.id === body.id && item.ownerId === userId);
+    if (index < 0) return send(res, 404, { error: "Syllabus not found." });
+    const [syllabus] = store.syllabi.splice(index, 1);
+    if (syllabus.documentId) store.extractedDocuments = store.extractedDocuments.filter((item) => item.documentId !== syllabus.documentId || item.ownerId !== userId);
+    save(); return send(res, 204, {});
+  }
+  /* ── Warning events ── */
+  if (req.method === "GET" && pathname === "/api/warnings/history") {
+    return send(res, 200, (store.warningEvents ?? []).filter((item) => item.ownerId === userId).slice(-100));
+  }
+  if (req.method === "POST" && pathname === "/api/warnings/event") {
+    const body = await readBody(req); const level = Math.max(1, Math.min(2, Number(body.level ?? 1)));
+    const event: WarningEvent = { id: randomUUID(), ownerId: userId, level, message: String(body.message ?? "").slice(0, 500), timestamp: new Date().toISOString() };
+    store.warningEvents.push(event); if (store.warningEvents.filter((item) => item.ownerId === userId).length > 500) { store.warningEvents = store.warningEvents.filter((item) => item.ownerId !== userId).concat(store.warningEvents.filter((item) => item.ownerId === userId).slice(-200)); }
+    save(); return send(res, 201, event);
+  }
+  /* ── Environment preferences ── */
+  if (req.method === "POST" && pathname === "/api/environment/preferences") {
+    const body = await readBody(req); const pref: EnvironmentPreferences = { userId, location: String(body.location ?? "default").slice(0, 200), mode: body.mode === "focus" ? "focus" : "explore", updatedAt: new Date().toISOString() };
+    const idx = store.environmentPreferences.findIndex((item) => item.userId === userId);
+    if (idx >= 0) store.environmentPreferences[idx] = pref; else store.environmentPreferences.push(pref);
+    save(); return send(res, 200, pref);
+  }
+  if (req.method === "GET" && pathname === "/api/environment/preferences") {
+    return send(res, 200, store.environmentPreferences.find((item) => item.userId === userId) ?? { userId, location: "default", mode: "explore", updatedAt: new Date().toISOString() });
   }
   return send(res, 404, { error: "Route not found." });
 }
