@@ -19,11 +19,12 @@ Status is assigned only from repository evidence and the checks listed in the Te
 | AI-005 | Follow-up questions | `src/server.ts` `/api/tutor` | Source review | IN_PROGRESS | Endpoint accepts a topic only and does not retain conversation context |
 | ANI-001 | Interactive 2D animations | `public/app.js` `animationBind` | Source review | IMPLEMENTED | Five canvas templates with play, pause, step, restart controls |
 | ANI-002 | 3D educational animations | — | Feature search | NOT_STARTED | No 3D library, renderer, or scene implementation |
-| MON-001 | Camera presence signal | `public/app.js`, `public/enhancements.js` | Source review | IN_PROGRESS | Permission-gated media and optional FaceDetector; browser support is limited |
-| MON-002 | Eye activity estimation | — | Feature search | NOT_STARTED | No eye landmark or blink model |
-| MON-003 | Head pose/distraction signals | — | Feature search | NOT_STARTED | No pose model; visibility warnings are not head-pose detection |
-| MON-004 | Phone detection | — | Feature search | NOT_STARTED | No phone/object detection model |
-| MON-005 | Microphone noise analysis | `public/app.js` permission control only | Source review | NOT_STARTED | Microphone stream is enabled but not analysed |
+| MON-001 | Camera permission, initialization, and face presence signal | `public/app.js`, `public/enhancements.js` | Source review; physical test not authorized | PARTIALLY_IMPLEMENTED | Real opt-in `getUserMedia` stream path and optional browser `FaceDetector`; no pinned model, one-face cap, and no physical verification |
+| MON-002 | Eye visibility and blink estimation | — | Feature search | NOT_IMPLEMENTED | No eye landmark, eyelid, or blink model |
+| MON-003 | Head pose and looking-away signals | — | Feature search | NOT_IMPLEMENTED | No pose or gaze model; visibility warnings are not head-pose detection |
+| MON-004 | Mobile phone detection | — | Feature search | NOT_IMPLEMENTED | No phone-trained object-detection model or inference pipeline |
+| MON-005 | Away-from-desk estimation | `public/enhancements.js` | Source review; physical test not authorized | PARTIALLY_IMPLEMENTED | Hidden-tab event only; no camera-based body/desk inference |
+| MON-006 | Camera failure, recovery, consent, status, and local media handling | `public/app.js`, `public/enhancements.js`, `desktop/main.cjs` | Source review; physical test not authorized | PARTIALLY_IMPLEMENTED | Catch/retry/stop controls and visible status exist; no track-ended recovery or hardware test; no raw camera upload path found |
 | WARN-001 | Visual first/second warning | `public/enhancements.js` | Source review | IMPLEMENTED | Visibility-change warning UI and cooldown exist |
 | WARN-002 | Custom warning sound | `public/enhancements.js` | Source review | IN_PROGRESS | Generated oscillator sound exists; no user selection or settings persistence |
 | WARN-003 | Persist warning events | `src/server.ts` activity API | Source review | NOT_STARTED | Warnings are not stored as warning records |
@@ -43,6 +44,23 @@ Status is assigned only from repository evidence and the checks listed in the Te
 | QA-002 | Developer audit dashboard | `public/qa-dashboard.html`, `public/qa-dashboard.js`, `reports/project-audit.json` | Static source review | IMPLEMENTED | Unlinked local dashboard with module/status/priority/test filters |
 
 ## Completion calculation
+
+## 2026-11-27 login-free development mode
+
+- `MENTORA_AUTH_MODE=local` is the default. The server creates and persists the fixed local identity `local-development-user`; no client identity header is trusted. Status: **IMPLEMENTED** and covered by `tests/local-mode.test.mjs`.
+- The browser entry point renders the dashboard directly, has no login/register/logout control, and refreshes through `/api/state`. Status: **TESTED** by the Chrome E2E journey.
+- `/api/register` and `/api/login` are unavailable in local mode while the existing account authentication code remains reusable under `MENTORA_AUTH_MODE=account`. Status: **IMPLEMENTED**.
+- `/api/cloud/*` is explicitly unavailable in local mode and does not reach PostgreSQL or object storage. Status: **TESTED** locally; live cloud behavior remains **BLOCKED**.
+- Local-mode persistence and ownership checks remain active across restart. No account data is deleted or migrated silently.
+
+## 2026-11-27 implementation update
+
+- Animation studio now browser-tests all ten existing engine definitions and exercises step, back, reset, speed, zoom, and explanation controls for each. Status: **BROWSER_TESTED** for the deterministic engine/UI integration.
+- `src/cloud.ts` provides configured PostgreSQL sync records and object-storage PUT/GET/DELETE adapters; `/api/cloud/status` reports configuration. No live service is configured, so cloud status remains **BLOCKED**.
+- Authenticated `/api/backup` and owner-scoped `/api/restore` were added and covered by automated tests. Local backup/restore is **AUTOMATED_TESTED**; corruption recovery and production durability remain open.
+- `/api/tutor/status` checks the configured Ollama `/api/tags` endpoint and required model without fabricating availability. Live model inference remains **BLOCKED** when the provider/model is unavailable.
+- `/api/tutor` now refuses unsupported questions, constrains configured Ollama prompts to retrieved source chunks, returns `grounded` and provenance citations, and persists owner-scoped tutor history. Status: **IMPLEMENTED**; live provider inference: **BLOCKED**.
+- `/api/cloud/sync` and `/api/cloud/records` connect authenticated users to the configured PostgreSQL adapter with bounded batches, retryable writes, and timestamp conflict protection. Status: **IMPLEMENTED**; live service: **BLOCKED**.
 
 - Total requirements: **35**
 - Requirements with implementation evidence: **26/35 = 74.3%** (`IN_PROGRESS` + `IMPLEMENTED` + `TESTED` + `VERIFIED`)

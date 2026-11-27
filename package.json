@@ -11,7 +11,7 @@
     "dev": "node --watch --import=tsx src/server.ts",
     "verify": "npm run build && node dist/index.js",
     "audit": "node dist/index.js --audit",
-    "test": "npm run build && node --test tests/*.test.mjs",
+    "test": "npm run build && node --test --test-concurrency=1 tests/*.test.mjs",
     "desktop:dev": "npm run build && electron .",
     "package:win": "npm run build && electron-builder --win nsis"
   },
@@ -26,25 +26,65 @@
     "typescript": "latest"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1178.0",
     "adm-zip": "^0.6.1",
     "mammoth": "^1.13.0",
-    "pdf-parse": "^2.4.5"
+    "pdf-parse": "^2.4.5",
+    "pg": "^8.23.1"
   },
   "build": {
     "appId": "ai.mentora.desktop",
     "productName": "MENTORA",
     "asar": true,
     "disableDefaultIgnoredFiles": true,
-    "directories": { "app": "desktop", "output": "release" },
-    "files": ["**/*"],
-    "extraResources": [
-      { "from": "dist", "to": "dist", "filter": ["**/*", "!win-unpacked{,/**/*}"] },
-      { "from": "public", "to": "public" },
-      { "from": "reports", "to": "reports" },
-      { "from": "desktop/runtime/node_modules", "to": "node_modules" },
-      { "from": "package.json", "to": "package.json" }
+    "directories": {
+      "app": "desktop",
+      "output": "release"
+    },
+    "files": [
+      "**/*"
     ],
-    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }] },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true, "deleteAppDataOnUninstall": false }
+    "extraResources": [
+      {
+        "from": "dist",
+        "to": "dist",
+        "filter": [
+          "**/*",
+          "!win-unpacked{,/**/*}"
+        ]
+      },
+      {
+        "from": "public",
+        "to": "public"
+      },
+      {
+        "from": "reports",
+        "to": "reports"
+      },
+      {
+        "from": "desktop/runtime/node_modules",
+        "to": "node_modules"
+      },
+      {
+        "from": "package.json",
+        "to": "package.json"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "deleteAppDataOnUninstall": false
+    }
   }
 }

@@ -14,7 +14,7 @@ const request = async (path, options = {}) => {
   return { response, body };
 };
 const auth = token => ({ Authorization: `Bearer ${token}` });
-const startServer = () => spawn(process.execPath, ['dist/server.js'], { env: { ...process.env, PORT: String(port), MENTORA_DATA_DIR: dataDir }, stdio: 'ignore' });
+const startServer = () => spawn(process.execPath, ['dist/server.js'], { env: { ...process.env, PORT: String(port), MENTORA_DATA_DIR: dataDir, MENTORA_AUTH_MODE: 'account' }, stdio: 'ignore' });
 const waitForServer = async () => { for (let i = 0; i < 40; i += 1) { try { await fetch(`http://127.0.0.1:${port}/`); return; } catch { await new Promise(resolve => setTimeout(resolve, 50)); } } throw new Error('Test server did not start'); };
 
 before(async () => {
@@ -94,6 +94,19 @@ test('tutor reports provider availability honestly and returns owned citations',
   const alice = await request('/api/login', { method: 'POST', body: JSON.stringify({ email: 'alice@example.test', password: 'correct horse battery staple' }) });
   const tutor = await request('/api/tutor', { method: 'POST', headers: auth(alice.body.token), body: JSON.stringify({ topic: 'routing' }) });
   assert.equal(tutor.response.status, 200); assert.equal(tutor.body.provider, 'unavailable'); assert.ok(Array.isArray(tutor.body.citations));
+});
+
+test('tutor status reports configured provider availability without fabricating a model', async () => {
+  const alice = await request('/api/login', { method: 'POST', body: JSON.stringify({ email: 'alice@example.test', password: 'correct horse battery staple' }) });
+  const status = await request('/api/tutor/status', { headers: auth(alice.body.token) });
+  assert.equal(status.response.status, 200); assert.equal(typeof status.body.available, 'boolean'); assert.equal(status.body.provider, status.body.available ? 'ollama' : 'unavailable');
+});
+
+test('backup and owner-scoped restore preserve local records', async () => {
+  const learner = await request('/api/register', { method: 'POST', body: JSON.stringify({ name: 'Backup learner', email: 'backup@example.test', password: 'backup secure password' }) });
+  const before = await request('/api/state', { headers: auth(learner.body.token) }); const backup = await request('/api/backup', { headers: auth(learner.body.token) });
+  assert.equal(backup.response.status, 200); assert.equal(backup.body.format, 'mentora-backup'); assert.equal((await request('/api/restore', { method: 'POST', headers: auth(learner.body.token), body: JSON.stringify(backup.body) })).body.restored, true);
+  const after = await request('/api/state', { headers: auth(learner.body.token) }); assert.equal(after.body.syllabi.length, before.body.syllabi.length); assert.equal(after.body.library.length, before.body.library.length);
 });
 
 test('activity correction and deletion remain owner-scoped', async () => {

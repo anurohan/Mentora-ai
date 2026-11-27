@@ -8,6 +8,7 @@ import { DocumentExtractionError, extractDocument, type SourceSegment } from "./
 import { createVectorIndex, retrieve, type VectorIndexEntry } from "./retrieval.js";
 import { resolveEnvironment } from "./environment.js";
 import { getWeather } from "./weather.js";
+import { cloudStatus, createCloudDatabase } from "./cloud.js";
 
 type User = { id: string; name: string; email: string; passwordHash: string; createdAt: string };
 type StudySession = { id: string; ownerId?: string; subject: string; startedAt: string; endedAt?: string; durationMinutes?: number };
@@ -18,7 +19,8 @@ type ActivityEvent = { id: string; ownerId?: string; sessionId: string; type: st
 type AuthSession = { tokenHash: string; userId: string; createdAt: string; expiresAt: number; revokedAt?: string };
 type WarningPreferences = { userId: string; gracePeriodSeconds: number; sound: string; volume: number; muted: boolean; cooldownSeconds: number; sensitivity: number; updatedAt: string };
 type ExtractedDocument = { documentId: string; ownerId: string; originalFilename: string; documentType: SourceSegment["documentType"]; segments: SourceSegment[]; vectorIndex?: VectorIndexEntry[]; createdAt: string };
-type Store = { users: User[]; sessions: StudySession[]; syllabi: Syllabus[]; library: LibraryFile[]; folders: LibraryFolder[]; activityEvents: ActivityEvent[]; authSessions: AuthSession[]; extractedDocuments: ExtractedDocument[]; warningPreferences: WarningPreferences[] };
+type TutorMessage = { id: string; ownerId: string; role: "user" | "assistant"; topic: string; content: string; provider: string; citations: SourceSegment[]; createdAt: string };
+type Store = { users: User[]; sessions: StudySession[]; syllabi: Syllabus[]; library: LibraryFile[]; folders: LibraryFolder[]; activityEvents: ActivityEvent[]; authSessions: AuthSession[]; extractedDocuments: ExtractedDocument[]; warningPreferences: WarningPreferences[]; tutorMessages: TutorMessage[] };
 type Auth = { user: User; token: string; session: AuthSession };
 
 const root = join(fileURLToPath(new URL("..", import.meta.url)));
@@ -27,10 +29,26 @@ const dataDir = process.env.MENTORA_DATA_DIR ? resolve(process.env.MENTORA_DATA_
 const dataFile = join(dataDir, "mentora.json");
 mkdirSync(dataDir, { recursive: true });
 
-const initial: Store = { users: [], sessions: [], syllabi: [], library: [], folders: [], activityEvents: [], authSessions: [], extractedDocuments: [], warningPreferences: [] };
+const initial: Store = { users: [], sessions: [], syllabi: [], library: [], folders: [], activityEvents: [], authSessions: [], extractedDocuments: [], warningPreferences: [], tutorMessages: [] };
 let store: Store = existsSync(dataFile) ? JSON.parse(readFileSync(dataFile, "utf8")) as Store : initial;
 store.users ??= []; store.sessions ??= []; store.syllabi ??= []; store.library ??= []; store.folders ??= []; store.activityEvents ??= []; store.authSessions ??= []; store.extractedDocuments ??= []; store.warningPreferences ??= [];
+store.tutorMessages ??= [];
 const save = () => writeFileSync(dataFile, JSON.stringify(store, null, 2), "utf8");
+const authMode = process.env.MENTORA_AUTH_MODE === "account" ? "account" : "local";
+const localUserId = "local-development-user";
+const isLocalMode = authMode === "local";
+if (isLocalMode) {
+  let localUser = store.users.find((user) => user.id === localUserId);
+  if (!localUser) { localUser = { id: localUserId, name: "Local learner", email: "local@mentora.invalid", passwordHash: "local-development", createdAt: new Date().toISOString() }; store.users.push(localUser); }
+  for (const session of store.sessions) session.ownerId ??= localUserId;
+  for (const syllabus of store.syllabi) syllabus.ownerId ??= localUserId;
+  for (const file of store.library) file.ownerId ??= localUserId;
+  for (const folder of store.folders) folder.ownerId ??= localUserId;
+  for (const event of store.activityEvents) event.ownerId ??= localUserId;
+  for (const document of store.extractedDocuments) document.ownerId ??= localUserId;
+  for (const message of store.tutorMessages) message.ownerId ??= localUserId;
+  save();
+}
 const legacyHash = (value: string) => createHash("sha256").update(value).digest("hex");
 const passwordHash = (value: string) => {
   const salt = randomBytes(16).toString("hex");
@@ -49,6 +67,11 @@ const verifyPassword = (value: string, stored: string) => {
 const tokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
 const issueToken = (userId: string) => { const token = randomBytes(32).toString("base64url"); const session: AuthSession = { tokenHash: tokenHash(token), userId, createdAt: new Date().toISOString(), expiresAt: Date.now() + 8 * 60 * 60 * 1000 }; store.authSessions.push(session); save(); return token; };
 const auth = (req: IncomingMessage): Auth | null => {
+  if (isLocalMode) {
+    const user = store.users.find((item) => item.id === localUserId);
+    if (!user) return null;
+    return { user, token: "local-development-session", session: { tokenHash: "local-development-session", userId: localUserId, createdAt: user.createdAt, expiresAt: Number.MAX_SAFE_INTEGER } };
+  }
   const value = String(req.headers.authorization ?? "");
   if (!value.startsWith("Bearer ")) return null;
   const token = value.slice(7); const session = store.authSessions.find((item) => item.tokenHash === tokenHash(token) && !item.revokedAt);
@@ -77,7 +100,7 @@ const attempts = new Map<string, { count: number; resetAt: number }>();
 const rateLimited = (req: IncomingMessage) => {
   const key = req.socket.remoteAddress ?? "unknown"; const now = Date.now(); const current = attempts.get(key);
   if (!current || current.resetAt <= now) { attempts.set(key, { count: 1, resetAt: now + 60_000 }); return false; }
-  current.count += 1; return current.count > 10;
+  current.count += 1; return current.count > 30;
 };
 const ownerFromLegacyId = (id: string) => store.users.find((user) => id.startsWith(user.id.slice(0, 8)))?.id;
 for (const session of store.sessions) session.ownerId ??= ownerFromLegacyId(session.id);
@@ -85,6 +108,8 @@ for (const event of store.activityEvents) event.ownerId ??= store.sessions.find(
 
 async function api(req: IncomingMessage, res: ServerResponse, pathname: string) {
   if (req.method === "OPTIONS") return send(res, 204, {});
+  if (isLocalMode && pathname.startsWith("/api/cloud/")) return send(res, 503, { error: "Cloud features are disabled in local single-user mode. Enable account mode before configuring cloud services.", code: "LOCAL_MODE_CLOUD_DISABLED" });
+  if (isLocalMode && (pathname === "/api/register" || pathname === "/api/login")) return send(res, 404, { error: "Authentication is disabled in local single-user mode." });
   if ((pathname === "/api/register" || pathname === "/api/login") && rateLimited(req)) return send(res, 429, { error: "Too many attempts. Try again later." });
   if (req.method === "POST" && pathname === "/api/register") {
     const body = await readBody(req); const name = String(body.name ?? "").trim(); const email = String(body.email ?? "").trim().toLowerCase(); const password = String(body.password ?? "");
@@ -104,9 +129,45 @@ async function api(req: IncomingMessage, res: ServerResponse, pathname: string) 
   if (!sessionAuth) return send(res, 401, { error: "Please sign in first." });
   const userId = sessionAuth.user.id;
   if (req.method === "GET" && pathname === "/api/environment") { const weather = await getWeather("default"); return send(res, 200, resolveEnvironment({ weather: weather.condition, mode: "explore" })); }
+  if (req.method === "GET" && pathname === "/api/cloud/status") return send(res, 200, cloudStatus());
+  if (req.method === "POST" && pathname === "/api/cloud/sync") {
+    const config = cloudStatus(); if (config.database === "missing") return send(res, 503, { error: "Cloud database is not configured.", status: config });
+    const body = await readBody(req); const operations = Array.isArray(body.operations) ? body.operations as Array<Record<string, unknown>> : [];
+    if (operations.length > 100) return send(res, 413, { error: "At most 100 sync operations may be submitted at once." });
+    const database = createCloudDatabase();
+    try { await database.migrate(); for (const operation of operations) { const key = String(operation.key ?? "").slice(0, 200); if (!key) continue; await database.upsert(userId, key, operation.payload, new Date(String(operation.updatedAt ?? new Date().toISOString()))); } return send(res, 200, { synced: operations.length, records: await database.list(userId) }); } finally { await database.close(); }
+  }
+  if (req.method === "GET" && pathname === "/api/cloud/records") {
+    const config = cloudStatus(); if (config.database === "missing") return send(res, 503, { error: "Cloud database is not configured.", status: config });
+    const database = createCloudDatabase(); try { await database.migrate(); return send(res, 200, { records: await database.list(userId) }); } finally { await database.close(); }
+  }
+  if (req.method === "GET" && pathname === "/api/backup") {
+    const owned = <T extends { ownerId?: string }>(items: T[]) => items.filter(item => item.ownerId === userId).map(item => ({ ...item, ownerId: userId }));
+    return send(res, 200, { format: "mentora-backup", version: 1, exportedAt: new Date().toISOString(), user: publicUser(sessionAuth.user), sessions: owned(store.sessions), syllabi: owned(store.syllabi), library: owned(store.library).map(publicFile), folders: owned(store.folders).map(publicFolder), activityEvents: owned(store.activityEvents), extractedDocuments: owned(store.extractedDocuments).map(publicExtractedDocument), warningPreferences: store.warningPreferences.filter(item => item.userId === userId) });
+  }
+  if (req.method === "POST" && pathname === "/api/restore") {
+    const body = await readBody(req); if (body.format !== "mentora-backup" || Number(body.version) !== 1 || !Array.isArray(body.sessions) || !Array.isArray(body.syllabi) || !Array.isArray(body.library) || !Array.isArray(body.folders)) return send(res, 400, { error: "Invalid MENTORA backup." });
+    const safeOwner = (item: Record<string, unknown>) => ({ ...item, ownerId: userId });
+    store.sessions = store.sessions.filter(item => item.ownerId !== userId).concat((body.sessions as Record<string, unknown>[]).map(safeOwner) as StudySession[]);
+    store.syllabi = store.syllabi.filter(item => item.ownerId !== userId).concat((body.syllabi as Record<string, unknown>[]).map(safeOwner) as Syllabus[]);
+    store.library = store.library.filter(item => item.ownerId !== userId).concat((body.library as Record<string, unknown>[]).map(safeOwner) as LibraryFile[]);
+    store.folders = store.folders.filter(item => item.ownerId !== userId).concat((body.folders as Record<string, unknown>[]).map(safeOwner) as LibraryFolder[]);
+    if (Array.isArray(body.activityEvents)) store.activityEvents = store.activityEvents.filter(item => item.ownerId !== userId).concat((body.activityEvents as Record<string, unknown>[]).map(safeOwner) as ActivityEvent[]);
+    if (Array.isArray(body.extractedDocuments)) store.extractedDocuments = store.extractedDocuments.filter(item => item.ownerId !== userId).concat((body.extractedDocuments as Record<string, unknown>[]).map(safeOwner) as ExtractedDocument[]);
+    const preference = Array.isArray(body.warningPreferences) ? (body.warningPreferences[0] as Record<string, unknown> | undefined) : undefined; if (preference) { store.warningPreferences = store.warningPreferences.filter(item => item.userId !== userId); store.warningPreferences.push({ ...preference, userId } as WarningPreferences); }
+    save(); return send(res, 200, { restored: true });
+  }
   if (req.method === "POST" && pathname === "/api/environment") { const body = await readBody(req); const weather = await getWeather(String(body.location ?? "default")); return send(res, 200, { ...resolveEnvironment({ weather: weather.condition, festivalOverride: body.festivalOverride, mode: body.mode === "focus" ? "focus" : "explore" }), weatherStatus: weather.status, temperatureC: weather.temperatureC, location: weather.location }); }
   if (req.method === "GET" && pathname === "/api/warnings/preferences") return send(res, 200, store.warningPreferences.find((item) => item.userId === userId) ?? defaultWarningPreferences(userId));
   if (req.method === "POST" && pathname === "/api/warnings/preferences") { const body = await readBody(req); const existing = store.warningPreferences.find((item) => item.userId === userId) ?? defaultWarningPreferences(userId); const sound = String(body.sound ?? existing.sound).slice(0, 50); if (!/^[a-zA-Z0-9 _-]+$/.test(sound)) return send(res, 400, { error: "Warning sound name is invalid." }); const next: WarningPreferences = { userId, gracePeriodSeconds: Math.max(1, Math.min(60, Number(body.gracePeriodSeconds ?? existing.gracePeriodSeconds))), sound, volume: Math.max(0, Math.min(1, Number(body.volume ?? existing.volume))), muted: body.muted === undefined ? existing.muted : String(body.muted) === "true", cooldownSeconds: Math.max(5, Math.min(300, Number(body.cooldownSeconds ?? existing.cooldownSeconds))), sensitivity: Math.max(0, Math.min(1, Number(body.sensitivity ?? existing.sensitivity))), updatedAt: new Date().toISOString() }; const index = store.warningPreferences.findIndex((item) => item.userId === userId); if (index >= 0) store.warningPreferences[index] = next; else store.warningPreferences.push(next); save(); return send(res, 200, next); }
+  if (req.method === "GET" && pathname === "/api/tutor/status") {
+    const ollamaUrl = String(process.env.MENTORA_OLLAMA_URL ?? "").replace(/\/$/, ""); const model = String(process.env.MENTORA_OLLAMA_MODEL ?? "llama3.2:3b");
+    if (!ollamaUrl) return send(res, 200, { configured: false, available: false, model, provider: "unavailable", reason: "MENTORA_OLLAMA_URL is not configured." });
+    try { const response = await fetch(`${ollamaUrl}/api/tags`, { signal: AbortSignal.timeout(3000) }); if (!response.ok) throw new Error(`Ollama returned ${response.status}.`); const data = await response.json() as { models?: Array<{ name?: string }> }; const names = (data.models ?? []).map(item => item.name).filter((name): name is string => Boolean(name)); const installed = names.some(name => name === model || name.startsWith(`${model}:`)); return send(res, 200, { configured: true, available: installed, model, provider: installed ? "ollama" : "unavailable", installedModels: names, reason: installed ? undefined : `Model ${model} is not installed.` }); } catch (error) { return send(res, 200, { configured: true, available: false, model, provider: "unavailable", reason: error instanceof Error ? error.message : "Ollama is unavailable." }); }
+  }
+  if (req.method === "GET" && pathname === "/api/tutor/history") {
+    return send(res, 200, store.tutorMessages.filter((item) => item.ownerId === userId).slice(-50));
+  }
   if (req.method === "GET" && pathname === "/api/state") return send(res, 200, {
     user: publicUser(sessionAuth.user), sessions: store.sessions.filter((item) => item.ownerId === userId), folders: store.folders.filter((item) => item.ownerId === userId).map(publicFolder),
     syllabi: store.syllabi.filter((item) => item.ownerId === userId), library: store.library.filter((item) => item.ownerId === userId).map(publicFile),
@@ -134,7 +195,7 @@ async function api(req: IncomingMessage, res: ServerResponse, pathname: string) 
     try { const documentId = randomUUID(); const segments = await extractDocument({ documentId, originalFilename: String(body.name).slice(0, 255), mimeType: body.mimeType, buffer: bytes }); const topics = segments.map((item) => item.sourceText).slice(0, 500); if (!topics.length) return send(res, 422, { error: "No readable source content was found." }); const syllabus: Syllabus = { id: randomUUID(), ownerId: userId, documentId, title: String(body.name).slice(0, 200), topics, createdAt: new Date().toISOString() }; store.syllabi.push(syllabus); store.extractedDocuments.push({ documentId, ownerId: userId, originalFilename: String(body.name).slice(0, 255), documentType: segments[0].documentType, segments, vectorIndex: createVectorIndex(segments), createdAt: new Date().toISOString() }); save(); return send(res, 201, syllabus); } catch (error) { if (error instanceof DocumentExtractionError) return send(res, 422, { error: error.message, code: error.code }); throw error; }
   }
   if (req.method === "POST" && pathname === "/api/library") {
-    const body = await readBody(req); const name = String(body.name ?? "Untitled note").trim().slice(0, 255) || "Untitled note"; const size = Math.max(0, Math.min(10 * 1024 * 1024, Number(body.size ?? 0))); const folderId = body.folderId ? String(body.folderId) : undefined; if (folderId && !store.folders.some((folder) => folder.id === folderId && folder.ownerId === userId)) return send(res, 404, { error: "Folder not found." }); const file: LibraryFile = { id: randomUUID(), ownerId: userId, name, size, folderId, subject: body.subject?.slice(0, 200), addedAt: new Date().toISOString() }; store.library.push(file); save(); return send(res, 201, publicFile(file));
+    const body = await readBody(req); const name = String(body.name ?? "Untitled note").trim().slice(0, 255) || "Untitled note"; const size = Math.max(0, Math.min(10 * 1024 * 1024, Number(body.size ?? 0))); const folderId = body.folderId ? String(body.folderId) : undefined; const subject = body.subject ? String(body.subject).slice(0, 200) : undefined; if (folderId && !store.folders.some((folder) => folder.id === folderId && folder.ownerId === userId)) return send(res, 404, { error: "Folder not found." }); const file: LibraryFile = { id: randomUUID(), ownerId: userId, name, size, folderId, subject, addedAt: new Date().toISOString() }; store.library.push(file); save(); return send(res, 201, publicFile(file));
   }
   if (req.method === "POST" && pathname === "/api/library/folders") { const body = await readBody(req); const name = String(body.name ?? "").trim().slice(0, 100); const parentId = body.parentId ? String(body.parentId) : undefined; if (!name) return send(res, 400, { error: "Folder name is required." }); if (parentId && !store.folders.some((folder) => folder.id === parentId && folder.ownerId === userId)) return send(res, 404, { error: "Parent folder not found." }); const folder: LibraryFolder = { id: randomUUID(), ownerId: userId, name, parentId, createdAt: new Date().toISOString() }; store.folders.push(folder); save(); return send(res, 201, publicFolder(folder)); }
   if (req.method === "POST" && pathname === "/api/library/folders/rename") { const body = await readBody(req); const folder = store.folders.find((item) => item.id === body.id && item.ownerId === userId); const name = String(body.name ?? "").trim().slice(0, 100); if (!folder || !name) return send(res, 404, { error: "Folder not found or name is invalid." }); folder.name = name; save(); return send(res, 200, publicFolder(folder)); }
@@ -180,8 +241,18 @@ async function api(req: IncomingMessage, res: ServerResponse, pathname: string) 
   if (req.method === "POST" && pathname === "/api/tutor") {
     const body = await readBody(req); const topic = String(body.topic ?? "your topic").trim().slice(0, 300) || "your topic"; const style = String(body.style ?? "Simple explanation").slice(0, 100); const retrieved = store.extractedDocuments.filter((document) => document.ownerId === userId).flatMap((document) => retrieve(document.segments, document.vectorIndex, topic, 3)).sort((a, b) => b.score - a.score).slice(0, 3); const citations = retrieved.map((item) => item.segment);
     const ollamaUrl = String(process.env.MENTORA_OLLAMA_URL ?? "").replace(/\/$/, ""); const model = String(process.env.MENTORA_OLLAMA_MODEL ?? "llama3.2:3b");
-    if (ollamaUrl) { try { const response = await fetch(`${ollamaUrl}/api/generate`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model, stream: false, prompt: `You are MENTORA, a careful tutor. Answer in ${style}. Use only the supplied source context when it is relevant. If context is insufficient, say so. Topic: ${topic}\nSource context:\n${citations.map((item) => `[${item.chunkId}] ${item.sourceText}`).join("\n")}` }), signal: AbortSignal.timeout(15_000) }); if (response.ok) { const result = await response.json() as { response?: string }; if (result.response) return send(res, 200, { answer: result.response, provider: "ollama", citations }); } } catch { /* Provider outages are surfaced as an honest fallback below. */ } }
-    return send(res, 200, { answer: ollamaUrl ? "The configured local AI provider is unavailable right now. Your retrieved source context is available; try again when Ollama is running." : "No local AI provider is configured. Configure MENTORA_OLLAMA_URL to enable grounded tutor responses.", provider: "unavailable", citations });
+    const fallback = ollamaUrl ? "The configured local AI provider is unavailable right now. Your retrieved source context is available; try again when Ollama is running." : "No local AI provider is configured. Configure MENTORA_OLLAMA_URL to enable grounded tutor responses.";
+    if (!citations.length) {
+      const answer = "I could not find this topic in your uploaded documents, so I will not invent an answer. Upload a relevant source and ask again.";
+      const message: TutorMessage = { id: randomUUID(), ownerId: userId, role: "assistant", topic, content: answer, provider: "grounding_guard", citations: [], createdAt: new Date().toISOString() }; store.tutorMessages.push(message); save();
+      return send(res, 200, { answer, provider: "grounding_guard", citations: [], grounded: false });
+    }
+    const prompt = `You are MENTORA, a careful tutor. Answer in ${style}. Use ONLY the supplied source context. Do not use outside knowledge. If the context does not support the answer, say that it is insufficient. Cite claims inline with the source chunk IDs such as [chunk-id]. Topic: ${topic}\nSource context:\n${citations.map((item) => `[${item.chunkId}] ${item.sourceText}`).join("\n")}`;
+    let answer = fallback; let provider = "unavailable";
+    if (ollamaUrl) { try { const response = await fetch(`${ollamaUrl}/api/generate`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model, stream: false, prompt }), signal: AbortSignal.timeout(15_000) }); if (response.ok) { const result = await response.json() as { response?: string }; if (result.response?.trim()) { answer = result.response.trim(); provider = "ollama"; } } } catch { /* Provider outages are surfaced as an honest fallback below. */ } }
+    const userMessage: TutorMessage = { id: randomUUID(), ownerId: userId, role: "user", topic, content: topic, provider: "retrieval", citations, createdAt: new Date().toISOString() };
+    const assistantMessage: TutorMessage = { id: randomUUID(), ownerId: userId, role: "assistant", topic, content: answer, provider, citations, createdAt: new Date().toISOString() }; store.tutorMessages.push(userMessage, assistantMessage); save();
+    return send(res, 200, { answer, provider, citations, grounded: true, conversation: store.tutorMessages.filter((item) => item.ownerId === userId && item.topic === topic).slice(-10) });
   }
   return send(res, 404, { error: "Route not found." });
 }
