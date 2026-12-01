@@ -16,6 +16,14 @@ MENTORA is a local-first AI learning and productivity workspace for students. It
 
 MENTORA is not yet declared production-ready. See [FINAL_PROJECT_REPORT.md](docs/FINAL_PROJECT_REPORT.md), [E2E_TEST_REPORT.md](docs/E2E_TEST_REPORT.md), and [WINDOWS_RELEASE_REPORT.md](docs/WINDOWS_RELEASE_REPORT.md).
 
+## Working flow
+
+<p align="center">
+  <img src="public/mentora-working-flow.svg" alt="Animated MENTORA working flow: upload, extract, retrieve, tutor, and learn" width="100%">
+</p>
+
+The flow is local-first: documents are parsed with source provenance, owned segments are retrieved deterministically, and the optional Ollama tutor adds generation only when configured. Answers keep citations so learners can trace the explanation back to the source.
+
 ## Features
 
 - Server-owned local identity with restart persistence and ownership isolation; reversible bearer-account authentication remains available in account mode.

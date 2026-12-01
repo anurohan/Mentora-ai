@@ -30,10 +30,15 @@
   /* ── Two-stage warning system ── */
   const showWarning = (level, message) => {
     const preferences = globalThis.mentoraWarningPreferences || { cooldownSeconds: 15, volume: 0.04, muted: false, sensitivity: 0.7 };
-    if (Date.now() < warningCooldown) return;
-    warningCooldown = Date.now() + preferences.cooldownSeconds * 1000;
+    const warningText = `${level === 1 ? 'Gentle reminder' : 'Focus check'} · ${message}`;
+    const liveWarning = document.querySelector('#liveWarning');
+    if (liveWarning) { liveWarning.hidden = false; liveWarning.textContent = warningText; }
+    const now = Date.now();
+    if (now < warningCooldown) return;
+    warningCooldown = now + preferences.cooldownSeconds * 1000;
     warningHistory.push({ level, message, timestamp: new Date().toISOString() });
     if (warningHistory.length > 50) warningHistory.shift();
+    if (typeof api === 'function') api('/api/warnings/event', 'POST', { level, message }).catch(() => {});
 
     const box = document.createElement('div');
     box.className = 'focus-warning';
@@ -485,7 +490,7 @@
     const block = document.createElement('div');
     block.id = 'monitorCapabilities';
     block.className = 'signal-card';
-    block.innerHTML = '<b>Live camera diagnostic</b><p>Camera status: <span id="diagCameraStatus">stopped</span><br>Permission: <span id="diagPermission">unknown</span><br>Face model: <span id="diagFaceModel">checking</span><br>Face status: <span id="diagFaceStatus">not running</span><br>Phone detection: <span id="diagPhoneStatus">checking</span><br>FPS: <span id="diagFps">0</span><br>Last error: <span id="diagError">none</span></p><p class="label">Eye activity and head pose estimation require TensorFlow.js face landmarks model. Phone detection uses COCO-SSD object detector.</p>';
+    block.innerHTML = '<b>Live camera diagnostic</b><p>Camera status: <span id="diagCameraStatus">stopped</span><br>Permission: <span id="diagPermission">unknown</span><br>Face model: <span id="diagFaceModel">checking</span><br>Face status: <span id="diagFaceStatus">not running</span><br>Phone detection: <span id="diagPhoneStatus">checking</span><br>FPS: <span id="diagFps">0</span><br>Last error: <span id="diagError">none</span></p><p class="label">Face Mesh estimates eye closure and triggers a warning after consecutive closed-eye frames. Phone detection uses COCO-SSD. All results are estimates.</p>';
     card.appendChild(block);
 
     clearInterval(diagnosticTimer);
@@ -614,6 +619,7 @@
   const enhanceFocus = () => {
     if (!document.querySelector('h1')?.textContent.includes('Focus Monitor') || document.querySelector('#warningLog')) return;
     if (!globalThis.mentoraWarningPreferences) api('/api/warnings/preferences').then(p => { globalThis.mentoraWarningPreferences = p; }).catch(() => {});
+    api('/api/warnings/history').then(events => { warningHistory = Array.isArray(events) ? events.slice(-50) : warningHistory; }).catch(() => {});
     const card = document.querySelector('.side-card');
     if (!card) return;
     const block = document.createElement('div');
@@ -632,23 +638,45 @@
     /* Face detection during sessions */
     clearInterval(faceTimer);
     let consecutiveNoFace = 0;
+    let consecutiveEyesClosed = 0;
     faceTimer = setInterval(async () => {
       const video = document.querySelector('#cameraPreview');
       if (!active() || !video?.srcObject || video.readyState < 2 || monitor.paused) return;
 
       let faceDetected = false;
+      let faceResult = null;
+      let phoneResult = null;
+      let attentionResult = null;
       try {
         /* Prefer TensorFlow.js */
         if (globalThis.MentoraCVModels?.detectFace) {
           const result = await globalThis.MentoraCVModels.detectFace(video);
+          faceResult = result;
           faceDetected = result.detected;
           logActivity(result.detected ? 'face_presence' : 'face_not_detected', result.confidence);
           /* Phone detection */
           if (globalThis.MentoraCVModels?.detectPhone) {
-            const phone = await globalThis.MentoraCVModels.detectPhone(video);
-            if (phone.detected) {
-              logActivity('phone_detected', phone.confidence);
-              showWarning(2, 'A phone may have been detected nearby. This is an estimate.');
+            phoneResult = await globalThis.MentoraCVModels.detectPhone(video);
+            if (phoneResult.detected) {
+              logActivity('phone_detected', phoneResult.confidence);
+              showWarning(2, `Phone detected (${Math.round(phoneResult.confidence * 100)}% confidence).`);
+            } else {
+              const distractingObjects = (phoneResult.objects ?? []).filter(object => object.class !== 'person');
+              if (distractingObjects.length) {
+                const object = distractingObjects[0];
+                logActivity('object_detected', object.confidence);
+                showWarning(2, `${object.class} detected (${Math.round(object.confidence * 100)}% confidence).`);
+              }
+            }
+          }
+          if (globalThis.MentoraCVModels.detectAttention) {
+            attentionResult = await globalThis.MentoraCVModels.detectAttention(video);
+            if (attentionResult.eyesClosed) {
+              consecutiveEyesClosed++;
+              logActivity('eyes_closed', attentionResult.confidence);
+              if (consecutiveEyesClosed >= 2) showWarning(2, 'Eyes appear closed. Please take a short break or refocus.');
+            } else {
+              consecutiveEyesClosed = 0;
             }
           }
         } else if ('FaceDetector' in window) {
@@ -659,6 +687,16 @@
         }
       } catch { /* Detection error — maintain privacy fallback */ }
 
+      if (globalThis.MentoraCVModels?.drawOverlays) globalThis.MentoraCVModels.drawOverlays(document.querySelector('#cvOverlay'), faceResult, phoneResult, video.videoWidth, video.videoHeight);
+      const analysis = document.querySelector('#cvAnalysis');
+      if (analysis) {
+        const faceCount = faceResult?.faceCount ?? faceResult?.faces?.length ?? 0;
+        const faceText = faceCount ? `${faceCount} face${faceCount === 1 ? '' : 's'}` : 'No face';
+        const objectText = phoneResult?.objects?.length ? phoneResult.objects.map(object => `${object.class} (${Math.round(object.confidence * 100)}%)`).join(', ') : 'Nothing else';
+        const phoneText = phoneResult?.detected ? `Phone (${Math.round(phoneResult.confidence * 100)}%)` : 'No phone';
+        const eyeText = attentionResult?.available ? (attentionResult.eyesClosed ? 'Eyes closed' : 'Eyes open') : 'Eyes unavailable';
+        analysis.textContent = `Detected: ${faceText}; ${objectText}; ${phoneText}; ${eyeText}.`;
+      }
       const signal = document.querySelector('#signalText');
       if (faceDetected) {
         consecutiveNoFace = 0;

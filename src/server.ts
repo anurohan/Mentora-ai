@@ -100,6 +100,22 @@ const publicFolder = (folder: LibraryFolder) => ({ id: folder.id, name: folder.n
 const publicExtractedDocument = (document: ExtractedDocument) => ({ documentId: document.documentId, ownerId: document.ownerId, originalFilename: document.originalFilename, documentType: document.documentType, segments: document.segments, createdAt: document.createdAt });
 const textContent = (file: LibraryFile) => file.storagePath && (file.mimeType === "text/plain" || file.mimeType === "text/markdown") && existsSync(file.storagePath) ? readFileSync(file.storagePath, "utf8").slice(0, 100_000) : "";
 const defaultWarningPreferences = (userId: string): WarningPreferences => ({ userId, gracePeriodSeconds: 3, sound: "beep", volume: 0.04, muted: false, cooldownSeconds: 15, sensitivity: 0.7, updatedAt: new Date().toISOString() });
+const distractionTypes = new Set(["face_not_detected", "phone_detected", "object_detected", "eyes_closed", "away_from_window", "looking_away"]);
+const distractionSummary = (session: StudySession, events: ActivityEvent[]) => {
+  const sessionEvents = events.filter(event => event.sessionId === session.id).sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+  const byType: Record<string, number> = {};
+  let seconds = 0;
+  for (let index = 0; index < sessionEvents.length; index += 1) {
+    const event = sessionEvents[index];
+    if (!distractionTypes.has(event.type)) continue;
+    const next = sessionEvents[index + 1];
+    const end = next ? Date.parse(next.timestamp) : (session.endedAt ? Date.parse(session.endedAt) : Date.parse(event.timestamp) + 2_500);
+    const observedSeconds = Math.max(0, Math.min(30, (end - Date.parse(event.timestamp)) / 1000));
+    seconds += observedSeconds;
+    byType[event.type] = (byType[event.type] ?? 0) + observedSeconds;
+  }
+  return { seconds: Math.round(seconds), byType };
+};
 const attempts = new Map<string, { count: number; resetAt: number }>();
 const rateLimited = (req: IncomingMessage) => {
   const key = req.socket.remoteAddress ?? "unknown"; const now = Date.now(); const current = attempts.get(key);
@@ -178,7 +194,7 @@ async function api(req: IncomingMessage, res: ServerResponse, pathname: string) 
     activityEvents: store.activityEvents.filter((item) => item.ownerId === userId), extractedDocuments: store.extractedDocuments.filter((item) => item.ownerId === userId).map(publicExtractedDocument)
   });
   if (req.method === "GET" && pathname === "/api/analytics") {
-    const sessions = store.sessions.filter((item) => item.ownerId === userId); const events = store.activityEvents.filter((item) => item.ownerId === userId); const completed = sessions.filter((item) => item.endedAt); const bySubject = Object.fromEntries(completed.reduce((map, item) => map.set(item.subject, (map.get(item.subject) ?? 0) + (item.durationMinutes ?? 0)), new Map<string, number>())); const daily = Object.fromEntries(completed.reduce((map, item) => { const day = item.startedAt.slice(0, 10); map.set(day, (map.get(day) ?? 0) + (item.durationMinutes ?? 0)); return map; }, new Map<string, number>())); const activeDays = Object.keys(daily).sort(); let streak = 0; for (let index = activeDays.length - 1; index >= 0; index -= 1) { if (index === activeDays.length - 1 || Date.parse(activeDays[index + 1]) - Date.parse(activeDays[index]) === 86_400_000) streak += 1; else break; } return send(res, 200, { measuredMinutes: completed.reduce((sum, item) => sum + (item.durationMinutes ?? 0), 0), estimatedFocusMinutes: null, unknownMinutes: null, bySubject, daily, streak, sessions: sessions.length, completedSessions: completed.length, awayEvents: events.filter((item) => item.type === "away_from_window").length, note: "Unknown time is not classified as distraction." });
+    const sessions = store.sessions.filter((item) => item.ownerId === userId); const events = store.activityEvents.filter((item) => item.ownerId === userId); const completed = sessions.filter((item) => item.endedAt); const bySubject = Object.fromEntries(completed.reduce((map, item) => map.set(item.subject, (map.get(item.subject) ?? 0) + (item.durationMinutes ?? 0)), new Map<string, number>())); const daily = Object.fromEntries(completed.reduce((map, item) => { const day = item.startedAt.slice(0, 10); map.set(day, (map.get(day) ?? 0) + (item.durationMinutes ?? 0)); return map; }, new Map<string, number>())); const activeDays = Object.keys(daily).sort(); let streak = 0; for (let index = activeDays.length - 1; index >= 0; index -= 1) { if (index === activeDays.length - 1 || Date.parse(activeDays[index + 1]) - Date.parse(activeDays[index]) === 86_400_000) streak += 1; else break; } const distractionBySession = completed.map(session => { const summary = distractionSummary(session, events); return { sessionId: session.id, subject: session.subject, seconds: summary.seconds, byType: summary.byType }; }); const distractedSeconds = distractionBySession.reduce((sum, item) => sum + item.seconds, 0); const measuredMinutes = completed.reduce((sum, item) => sum + (item.durationMinutes ?? 0), 0); const distractionMinutes = Number((distractedSeconds / 60).toFixed(2)); return send(res, 200, { measuredMinutes, estimatedFocusMinutes: Number(Math.max(0, measuredMinutes - distractionMinutes).toFixed(2)), distractionMinutes, distractionSeconds: distractedSeconds, distractionByType: distractionBySession.reduce((map, item) => { for (const [type, seconds] of Object.entries(item.byType)) map[type] = (map[type] ?? 0) + seconds; return map; }, {} as Record<string, number>), distractionBySession, unknownMinutes: null, bySubject, daily, streak, sessions: sessions.length, completedSessions: completed.length, awayEvents: events.filter((item) => item.type === "away_from_window").length, note: "Distraction time uses only timestamped face, phone, object, eye-closure, looking-away, and away-from-window events. Unobserved time remains unknown." });
   }
   if (req.method === "POST" && pathname === "/api/sessions/start") {
     const body = await readBody(req); const subject = String(body.subject ?? "General Study").trim().slice(0, 200) || "General Study";

@@ -123,7 +123,7 @@ test('activity correction and deletion remain owner-scoped', async () => {
 test('analytics derives measured history without classifying unknown time as distraction', async () => {
   const alice = await request('/api/login', { method: 'POST', body: JSON.stringify({ email: 'alice@example.test', password: 'correct horse battery staple' }) });
   const analytics = await request('/api/analytics', { headers: auth(alice.body.token) });
-  assert.equal(analytics.response.status, 200); assert.equal(typeof analytics.body.measuredMinutes, 'number'); assert.equal(analytics.body.estimatedFocusMinutes, null); assert.equal(analytics.body.unknownMinutes, null); assert.match(analytics.body.note, /not classified as distraction/);
+  assert.equal(analytics.response.status, 200); assert.equal(typeof analytics.body.measuredMinutes, 'number'); assert.equal(typeof analytics.body.estimatedFocusMinutes, 'number'); assert.equal(analytics.body.unknownMinutes, null); assert.equal(typeof analytics.body.distractionMinutes, 'number'); assert.match(analytics.body.note, /Unobserved time remains unknown/);
 });
 
 test('warning preferences persist and remain isolated per student', async () => {

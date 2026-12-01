@@ -6,7 +6,8 @@
 
   const MODEL_STATE = {
     face: { loaded: false, loading: false, model: null, error: null },
-    phone: { loaded: false, loading: false, model: null, error: null }
+    phone: { loaded: false, loading: false, model: null, error: null },
+    landmarks: { loaded: false, loading: false, model: null, error: null }
   };
 
   /* Temporal smoothing for phone detection */
@@ -17,6 +18,7 @@
   const perfStats = {
     faceInferenceMs: 0,
     phoneInferenceMs: 0,
+    landmarksInferenceMs: 0,
     lastFaceDetection: null,
     lastPhoneDetection: null,
     totalFaceInferences: 0,
@@ -25,6 +27,7 @@
   };
 
   /* Load TensorFlow.js and models from CDN */
+  let tensorflowLoadPromise = null;
   async function loadScript(src) {
     return new Promise((resolve, reject) => {
       if (document.querySelector(`script[src="${src}"]`)) { resolve(); return; }
@@ -37,6 +40,8 @@
   }
 
   async function loadTensorFlow() {
+    if (tensorflowLoadPromise) return tensorflowLoadPromise;
+    tensorflowLoadPromise = (async () => {
     try {
       await loadScript('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js');
       return true;
@@ -44,6 +49,8 @@
       console.warn('MENTORA CV: TensorFlow.js could not be loaded.', error.message);
       return false;
     }
+    })();
+    return tensorflowLoadPromise;
   }
 
   /* ── Face Detection (BlazeFace) ── */
@@ -54,9 +61,9 @@
       const start = performance.now();
       const tfLoaded = await loadTensorFlow();
       if (!tfLoaded) throw new Error('TensorFlow.js is unavailable');
-      await loadScript('https://cdn.jsdelivr.net/npm/@tensorflow-models/blazeface@0.1.0/dist/blazeface.min.js');
+      await loadScript('https://cdn.jsdelivr.net/npm/@tensorflow-models/blazeface@0.0.7/dist/blazeface.min.js');
       if (!globalThis.blazeface) throw new Error('BlazeFace model script did not load');
-      MODEL_STATE.face.model = await globalThis.blazeface.load();
+      MODEL_STATE.face.model = await globalThis.blazeface.load({ maxFaces: 10, iouThreshold: 0.3, scoreThreshold: 0.6 });
       MODEL_STATE.face.loaded = true;
       perfStats.modelLoadTimeMs.face = performance.now() - start;
       console.log(`MENTORA CV: BlazeFace loaded in ${perfStats.modelLoadTimeMs.face.toFixed(0)}ms`);
@@ -160,7 +167,7 @@
       if (!tfLoaded) throw new Error('TensorFlow.js is unavailable');
       await loadScript('https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js');
       if (!globalThis.cocoSsd) throw new Error('COCO-SSD model script did not load');
-      MODEL_STATE.phone.model = await globalThis.cocoSsd.load();
+      MODEL_STATE.phone.model = await globalThis.cocoSsd.load({ base: 'mobilenet_v2' });
       MODEL_STATE.phone.loaded = true;
       perfStats.modelLoadTimeMs.phone = performance.now() - start;
       console.log(`MENTORA CV: COCO-SSD loaded in ${perfStats.modelLoadTimeMs.phone.toFixed(0)}ms`);
@@ -170,6 +177,49 @@
     }
     MODEL_STATE.phone.loading = false;
     return MODEL_STATE.phone.loaded;
+  }
+
+  async function loadLandmarksModel() {
+    if (MODEL_STATE.landmarks.loaded || MODEL_STATE.landmarks.loading) return MODEL_STATE.landmarks.loaded;
+    MODEL_STATE.landmarks.loading = true;
+    try {
+      await loadTensorFlow();
+      await loadScript('https://cdn.jsdelivr.net/npm/@tensorflow-models/face-landmarks-detection@1.0.6/dist/face-landmarks-detection.min.js');
+      if (!globalThis.faceLandmarksDetection) throw new Error('Face landmarks model script did not load');
+      const model = globalThis.faceLandmarksDetection.SupportedModels.MediaPipeFaceMesh;
+      MODEL_STATE.landmarks.model = await globalThis.faceLandmarksDetection.createDetector(model, { runtime: 'tfjs', refineLandmarks: true, modelType: 'full' });
+      MODEL_STATE.landmarks.loaded = true;
+    } catch (error) {
+      MODEL_STATE.landmarks.error = error.message;
+      console.warn('MENTORA CV: Face landmarks model load failed:', error.message);
+    }
+    MODEL_STATE.landmarks.loading = false;
+    return MODEL_STATE.landmarks.loaded;
+  }
+
+  const distance = (a, b) => Math.hypot((a?.[0] ?? 0) - (b?.[0] ?? 0), (a?.[1] ?? 0) - (b?.[1] ?? 0));
+  const eyeAspectRatio = points => {
+    if (!points || points.length < 6 || points.some(point => !point)) return null;
+    return (distance(points[1], points[5]) + distance(points[2], points[4])) / Math.max(0.001, 2 * distance(points[0], points[3]));
+  };
+
+  async function detectAttention(videoElement) {
+    if (!MODEL_STATE.landmarks.loaded && !(await loadLandmarksModel())) return { available: false, eyesClosed: false, confidence: 0, error: MODEL_STATE.landmarks.error };
+    try {
+      const start = performance.now();
+      const predictions = await MODEL_STATE.landmarks.model.estimateFaces(videoElement, { flipHorizontal: false });
+      perfStats.landmarksInferenceMs = performance.now() - start;
+      const keypoints = predictions[0]?.keypoints ?? [];
+      const point = index => keypoints[index] ? [keypoints[index].x, keypoints[index].y] : null;
+      const left = [33, 160, 158, 133, 153, 144].map(point);
+      const right = [362, 385, 387, 263, 373, 380].map(point);
+      const leftEar = eyeAspectRatio(left);
+      const rightEar = eyeAspectRatio(right);
+      const ear = leftEar !== null && rightEar !== null ? (leftEar + rightEar) / 2 : null;
+      return { available: true, detected: predictions.length > 0, eyesClosed: ear !== null && ear < 0.18, confidence: predictions[0]?.score ?? (predictions.length ? 0.75 : 0), ear, inferenceMs: perfStats.landmarksInferenceMs, error: null };
+    } catch (error) {
+      return { available: false, eyesClosed: false, confidence: 0, error: error.message };
+    }
   }
 
   async function detectPhone(videoElement) {
@@ -185,9 +235,8 @@
       perfStats.lastPhoneDetection = new Date().toISOString();
 
       /* Filter for phone/cell phone class */
-      const phoneDetections = predictions.filter(p =>
-        p.class === 'cell phone' || p.class === 'remote' /* remote is sometimes confused with phone */
-      );
+      const objects = predictions.filter(p => p.score > 0.4).map(p => ({ class: p.class, confidence: p.score, bbox: { x: p.bbox[0], y: p.bbox[1], width: p.bbox[2], height: p.bbox[3] } }));
+      const phoneDetections = objects.filter(p => p.class === 'cell phone');
 
       /* Temporal smoothing */
       const hasPhone = phoneDetections.length > 0 && phoneDetections[0].score > 0.4;
@@ -204,11 +253,12 @@
           class: best.class,
           inferenceMs: perfStats.phoneInferenceMs,
           smoothed: true,
+          objects,
           error: null
         };
       }
 
-      return { detected: false, confidence: 0, bbox: null, inferenceMs: perfStats.phoneInferenceMs, error: null };
+      return { detected: false, confidence: 0, bbox: null, objects, inferenceMs: perfStats.phoneInferenceMs, error: null };
     } catch (error) {
       return { detected: false, confidence: 0, bbox: null, error: error.message };
     }
@@ -238,16 +288,16 @@
       }
     }
 
-    if (phoneResult?.detected && phoneResult.bbox) {
+    for (const object of phoneResult?.objects ?? []) {
       const box = document.createElement('div');
-      box.className = 'cv-box phone';
-      box.style.left = (phoneResult.bbox.x * scaleX) + 'px';
-      box.style.top = (phoneResult.bbox.y * scaleY) + 'px';
-      box.style.width = (phoneResult.bbox.width * scaleX) + 'px';
-      box.style.height = (phoneResult.bbox.height * scaleY) + 'px';
+      box.className = `cv-box${object.class === 'cell phone' ? ' phone' : ''}`;
+      box.style.left = (object.bbox.x * scaleX) + 'px';
+      box.style.top = (object.bbox.y * scaleY) + 'px';
+      box.style.width = (object.bbox.width * scaleX) + 'px';
+      box.style.height = (object.bbox.height * scaleY) + 'px';
       const label = document.createElement('div');
       label.className = 'cv-label';
-      label.textContent = `📱 Phone ${(phoneResult.confidence * 100).toFixed(0)}%`;
+      label.textContent = `${object.class} ${(object.confidence * 100).toFixed(0)}%`;
       box.appendChild(label);
       overlayElement.appendChild(box);
     }
@@ -257,6 +307,7 @@
   globalThis.MentoraCVModels = {
     detectFace,
     detectPhone,
+    detectAttention,
     estimateAttention,
     drawOverlays,
     loadFaceModel,
@@ -265,21 +316,23 @@
     get phoneDetectionAvailable() { return MODEL_STATE.phone.loaded; },
     get faceModelError() { return MODEL_STATE.face.error; },
     get phoneModelError() { return MODEL_STATE.phone.error; },
+    get landmarksModelError() { return MODEL_STATE.landmarks.error; },
     get performanceStats() { return { ...perfStats }; },
     get modelState() {
       return {
         face: { loaded: MODEL_STATE.face.loaded, loading: MODEL_STATE.face.loading, error: MODEL_STATE.face.error },
-        phone: { loaded: MODEL_STATE.phone.loaded, loading: MODEL_STATE.phone.loading, error: MODEL_STATE.phone.error }
+        phone: { loaded: MODEL_STATE.phone.loaded, loading: MODEL_STATE.phone.loading, error: MODEL_STATE.phone.error },
+        landmarks: { loaded: MODEL_STATE.landmarks.loaded, loading: MODEL_STATE.landmarks.loading, error: MODEL_STATE.landmarks.error }
       };
     }
   };
 
   /* Preload models after page load (non-blocking) */
   if (document.readyState === 'complete') {
-    setTimeout(() => { loadFaceModel(); loadPhoneModel(); }, 2000);
+    setTimeout(() => { loadFaceModel(); loadPhoneModel(); loadLandmarksModel(); }, 2000);
   } else {
     window.addEventListener('load', () => {
-      setTimeout(() => { loadFaceModel(); loadPhoneModel(); }, 2000);
+      setTimeout(() => { loadFaceModel(); loadPhoneModel(); loadLandmarksModel(); }, 2000);
     });
   }
 })();

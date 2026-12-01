@@ -8,7 +8,7 @@
 /* Upload box */
 .upload-box{border:1px dashed #b8bde0;border-radius:14px;padding:16px;margin:16px 0;display:grid;gap:8px}.upload-box input[type=file]{padding:10px;border:1px solid var(--line);border-radius:9px}
 /* Focus warning */
-.focus-warning{position:fixed;top:24px;right:24px;z-index:10;background:#172033;color:#fff;padding:14px 18px;border-radius:12px;box-shadow:0 12px 30px #17203333;animation:warnIn .2s ease}@keyframes warnIn{from{transform:translateY(-12px);opacity:0}to{transform:translateY(0);opacity:1}}
+.focus-warning{position:fixed;top:24px;right:24px;z-index:9999;background:#172033;color:#fff;padding:14px 18px;border-radius:12px;box-shadow:0 12px 30px #17203333;animation:warnIn .2s ease;pointer-events:none}.monitor-warning{padding:12px 14px;border:1px solid #e8b15a;background:#fff3dc;color:#875b16;border-radius:10px;font-weight:600}.monitor-warning[hidden]{display:none}@keyframes warnIn{from{transform:translateY(-12px);opacity:0}to{transform:translateY(0);opacity:1}}
 /* Export actions */
 .export-actions{display:flex;gap:8px;margin:12px 0}
 /* Folder tree */
@@ -31,3 +31,5 @@
 .dark{--bg:#111522;--panel:#1b2030;--text:#f3f5fb;--muted:#a9b1c6;--line:#30384d}.dark aside,.dark .secondary,.dark .icon-btn,.dark .form input,.dark .form textarea,.dark .form select{background:#171c2a}.dark .nav{color:#a9b1c6}.dark .nav:hover,.dark .nav.active{background:#292449;color:#b9b2ff}.dark .progress,.dark .chart-container canvas{background:#30384d}.dark .signal-card{background:#1b2030}.dark .upload-box{border-color:#30384d}.dark .folder-item:hover{background:#292449}.dark .tutor-msg.user{background:#292449}.dark .tutor-msg.assistant{background:#1b2030}.dark .calendar-day{background:#1b2030}.dark .calendar-day.active{background:var(--purple)}.dark .answer{background:#1b2030}
 /* Responsive */
 @media(max-width:850px){aside{width:68px;padding:20px 10px}.brand{padding:0 6px 30px}.brand div,.nav span,.profile-chip div:not(.avatar){display:none}.nav{justify-content:center}.brand{justify-content:center}main{padding:28px 20px}.hero,.stat,.view-card,.side-card{grid-column:1/-1}h1{font-size:25px}.monitor-grid{grid-template-columns:1fr}}
+.hero:after{pointer-events:none}.hero>*{position:relative;z-index:1}
+.cv-analysis{font-size:12px;color:var(--muted);margin-top:8px}.cv-overlay{z-index:2}.cv-box{z-index:3}
